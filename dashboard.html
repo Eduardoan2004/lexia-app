@@ -401,7 +401,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { getFirestore, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDnQc6ITAc9XxhbrsLqsTwJuQ9ZM_8J8lY",
@@ -414,6 +414,7 @@ const firebaseConfig = {
 
 const app  = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+
 
 // ── Puente de sesión desde EANDRES SIL (padre) ──────────
 window.addEventListener('message', async (e) => {
@@ -440,6 +441,7 @@ if (window.parent !== window) {
     if (e.data?.type === 'LEXIA_AUTH') clearInterval(_lexiaReady);
   });
   setTimeout(() => clearInterval(_lexiaReady), 8000);
+}
 }
 const db   = getFirestore(app);
 
@@ -510,9 +512,18 @@ document.getElementById('btnDiagnostico').addEventListener('click', async () => 
     const hace30 = new Date(hoy - 30 * 86400000);
 
     // Segmentos
+    // Inferir tipo desde fuero
+    const fueroJudicial = ['Laboral','Civil','Comercial','Penal','Familia','CNT',
+      'Civil y Comercial','Contencioso Administrativo Federal','Contencioso Administrativo CABA',
+      'Penal Contravencional CABA','Civil CABA','Civil y Comercial PBA','Laboral PBA',
+      'Penal PBA','Familia PBA'];
+    const fueroAdmin = ['Administrativo GCBA','Licitación GCBA','Habilitación GCBA',
+      'Ambiental GCBA','Administrativo PBA','Licitación PBA','Administrativo Nacional',
+      'Licitación Nacional','AFIP','SRT','ANSES'];
+
     const seg = {
-      judiciales:     causas.filter(c => c.tipo === 'judicial'),
-      administrativos:causas.filter(c => c.tipo === 'administrativo' || c.tipo === 'expediente'),
+      judiciales:     causas.filter(c => fueroJudicial.includes(c.fuero) || c.tipo === 'judicial'),
+      administrativos:causas.filter(c => fueroAdmin.includes(c.fuero) || c.tipo === 'administrativo'),
       consultasAbono: causas.filter(c => c.tipo === 'consulta_abono'),
       consultasPunt:  causas.filter(c => c.tipo === 'consulta' || c.tipo === 'consulta_puntual'),
     };
@@ -525,7 +536,7 @@ document.getElementById('btnDiagnostico').addEventListener('click', async () => 
       fueros[f].total++;
       if (c.estado === 'activo' || c.estado === 'activa' || c.estado === 'Activo' || c.estado === 'Activa') fueros[f].activos++;
       if (c.ultima_interaccion || c.updatedAt || c.fechaModificacion) {
-        const _ts = c.ultima_interaccion || c.updatedAt || c.fechaModificacion; const t = _ts.toDate ? _ts.toDate() : new Date(_ts);
+        const _ts = c.ultima_interaccion || c.updatedAt || c.fechaModificacion || c.createdAt; const t = _ts.toDate ? _ts.toDate() : new Date(_ts);
         if (t >= hace30) fueros[f].mov30++;
       }
     });
@@ -540,29 +551,32 @@ document.getElementById('btnDiagnostico').addEventListener('click', async () => 
     // Por cliente (todas las causas)
     const porCliente = {};
     causas.forEach(c => {
-      const nombre = clientesMap[c.cliente_id] || c.cliente_nombre || c.cliente_id || 'Sin cliente';
+      const nombre = c.cliente || clientesMap[c.cliente_id] || c.cliente_nombre || 'Sin cliente';
       if (!porCliente[nombre]) porCliente[nombre] = { total: 0, activas: 0, tipos: new Set() };
       porCliente[nombre].total++;
-      if (c.estado === 'activo' || c.estado === 'activa' || c.estado === 'Activo' || c.estado === 'Activa') porCliente[nombre].activas++;
-      if (c.tipo) porCliente[nombre].tipos.add(c.tipo);
+      if (!['Cerrado','cerrado','Archivado','archivado','Concluido','concluido'].includes(c.estado)) porCliente[nombre].activas++;
+      const _tipo = c.tipo || (fueroJudicial.includes(c.fuero) ? 'judicial' : fueroAdmin.includes(c.fuero) ? 'administrativo' : 'otro'); porCliente[nombre].tipos.add(_tipo);
     });
 
     // Activos totales
     const totalActivos = causas.filter(c => ['activo','activa','Activo','Activa','Urgente','urgente','Pendiente','pendiente','En Estudio'].includes(c.estado)).length;
     const conMov30 = causas.filter(c => {
-      const _ts2 = c.ultima_interaccion || c.updatedAt || c.fechaModificacion;
+      const _ts2 = c.ultima_interaccion || c.updatedAt || c.fechaModificacion || c.createdAt;
       if (!_ts2) return false;
       const t = _ts2.toDate ? _ts2.toDate() : new Date(_ts2);
       return t >= hace30;
     }).length;
 
     // ── Obtener API key desde Firestore (Configuración)
-    let apiKey = '';
+    // (antes buscaba una clave de Anthropic en una colección que no existe:
+    //  el resumen nunca se generaba). Ahora usa la clave de Gemini de Configuración.
+    let apiKey = '', modelo = 'gemini-3-flash-preview';
     try {
-      const cfgSnap = await getDocs(collection(db, `lexia/${uid}/configuracion`));
-      cfgSnap.forEach(d => {
-        if (d.data().anthropic_key) apiKey = d.data().anthropic_key;
-      });
+      const cfg = await getDoc(doc(db, `lexia/${uid}/config/settings`));
+      if (cfg.exists()) {
+        apiKey = (cfg.data().geminiKey || '').trim();
+        modelo = (cfg.data().geminiModel || modelo).trim();
+      }
     } catch(e) {}
 
     // ── Prompt para Claude
@@ -588,29 +602,22 @@ document.getElementById('btnDiagnostico').addEventListener('click', async () => 
       out.innerHTML = html;
 
       try {
-        const resp = await fetch('https://api.anthropic.com/v1/messages', {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': apiKey,
-            'anthropic-version': '2023-06-01'
-          },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
-            model: 'claude-sonnet-4-20250514',
-            max_tokens: 400,
-            system: `Sos el asistente legal de EANDRES SIL (Dr. Eduardo N. Andrés), estudio jurídico especializado en defensa patronal laboral, compliance ambiental, habilitaciones y causas comerciales. Generás resúmenes ejecutivos del portfolio en tono directo, profesional y conciso. Sin saludos, sin preambulosistemas. Solo el análisis.`,
-            messages: [{
-              role: 'user',
-              content: `Analizá este portfolio y generá un resumen ejecutivo en exactamente 3 párrafos cortos (sin títulos, sin bullets). Datos: ${JSON.stringify(promptData, null, 2)}`
-            }]
+            system_instruction: { parts: [{ text: `Sos el asistente legal de EANDRES SIL (Dr. Eduardo N. Andrés), estudio jurídico especializado en defensa patronal laboral, compliance ambiental, habilitaciones y causas comerciales. Generás resúmenes ejecutivos del portfolio en tono directo, profesional y conciso. Sin saludos ni preámbulos. Usá solo los datos provistos.` }] },
+            contents: [{ role: 'user', parts: [{ text: `Analizá este portfolio y generá un resumen ejecutivo en exactamente 3 párrafos cortos (sin títulos, sin bullets). Datos: ${JSON.stringify(promptData, null, 2)}` }] }],
+            generationConfig: { maxOutputTokens: 4096 }
           })
         });
 
         const data = await resp.json();
-        const resumen = data.content?.[0]?.text || '';
+        const resumen = (data.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
+        const esc = t => t.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 
         document.getElementById('claudeLoader').outerHTML = resumen
-          ? `<div class="resumen-box"><h4>▸ Resumen ejecutivo — IA</h4>${resumen.split('\n\n').map(p => `<p>${p}</p>`).join('')}</div>`
+          ? `<div class="resumen-box"><h4>▸ Resumen ejecutivo — IA</h4>${resumen.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>`
           : '';
       } catch(e) {
         document.getElementById('claudeLoader').outerHTML = '';

@@ -424,8 +424,10 @@ export default {
 
   async mounted() {
     // Verificar backend en background
+    const base = import.meta?.env?.VITE_TRIBUNALES_API || (import.meta?.env?.DEV ? 'http://localhost:5050' : '');
+    if (!base) { this.backendStatus = 'offline'; return; }
     try {
-      const resp = await fetch(`${import.meta?.env?.VITE_TRIBUNALES_API || 'http://localhost:5050'}/api/health`,
+      const resp = await fetch(`${base.replace(/\/$/, '')}/api/health`,
         { signal: AbortSignal.timeout(3000) });
       this.backendStatus = resp.ok ? 'online' : 'offline';
     } catch {

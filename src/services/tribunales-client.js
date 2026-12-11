@@ -11,7 +11,9 @@
 // ─── Configuración ─────────────────────────────────────────────────────────────
 
 const API_BASE_DEV  = 'http://localhost:5050/api';
-const API_BASE_PROD = import.meta?.env?.VITE_TRIBUNALES_API || API_BASE_DEV;
+// En producción, sin VITE_TRIBUNALES_API no hay parser publicado: se usan los enlaces directos
+// (antes se intentaba localhost:5050 desde la web publicada).
+const API_BASE_PROD = import.meta?.env?.VITE_TRIBUNALES_API ? import.meta.env.VITE_TRIBUNALES_API.replace(/\/$/, '') + '/api' : null;
 
 const API_BASE = import.meta?.env?.MODE === 'production' ? API_BASE_PROD : API_BASE_DEV;
 
@@ -123,6 +125,7 @@ export class TribunalesClient {
 
   async _checkBackend() {
     if (this._backendDisponible !== null) return this._backendDisponible;
+    if (!this.apiBase) { this._backendDisponible = false; return false; }
     try {
       const resp = await fetch(`${this.apiBase}/health`, { signal: AbortSignal.timeout(3000) });
       this._backendDisponible = resp.ok;

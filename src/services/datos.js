@@ -10,7 +10,7 @@ import {
   db, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where, Timestamp, writeBatch
 } from './firebase.js';
 
-export const COLECCIONES      = ['expedientes', 'clientes', 'eventos', 'honorarios', 'documentos', 'modulos'];
+export const COLECCIONES      = ['expedientes', 'clientes', 'eventos', 'honorarios', 'documentos', 'modulos', 'normativas', 'interacciones', 'biblioteca', 'causas'];
 export const SUBCOLECCIONES   = ['movimientos', 'actos', 'cowork_log'];
 const DOCS_CONFIG             = ['settings', 'perfil'];
 // Nunca salen del sistema en un archivo de backup
