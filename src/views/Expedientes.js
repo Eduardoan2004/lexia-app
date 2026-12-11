@@ -122,7 +122,7 @@ export function renderExpedienteDetail(e) {
   const partesDetailEl = document.getElementById('partes-detail-section');
   if (partesDetailEl) {
     if (e.partes && e.partes.length) {
-      const roles  = { actor:'Actor', coactor:'Coactor', demandado:'Demandado', codemandado:'Codemandado solidario', tercero:'Tercero', reconviniente:'Reconviniente' };
+      const roles  = { actor:'Actor / Actora', coactor:'Coactor / Coactora', demandado:'Demandado / Demandada', codemandado:'Codemandado solidario', tercero:'Tercero citado', reconviniente:'Reconviniente' };
       const propios = { patrocinante:'✅ Mi parte', apoderado:'✅ Mi parte', contraparte:'⚔️ Contraparte' };
       partesDetailEl.style.display = '';
       const partesHTML = e.partes.map(p => {
