@@ -366,11 +366,12 @@ export async function obtenerContextoExpediente() {
     actos       = actosSnap.docs.map(d => d.data());
   } catch {}
 
-  const roles = { actor:'Actor', coactor:'Coactor', demandado:'Demandado', codemandado:'Codemandado solidario', tercero:'Tercero' };
+  // Mismos rótulos que el formulario de partes (Partes.js)
+  const roles = { actor:'Actor / Actora', coactor:'Coactor / Coactora', demandado:'Demandado / Demandada', codemandado:'Codemandado solidario', tercero:'Tercero citado', reconviniente:'Reconviniente' };
   const caracter = { patrocinante: 'REPRESENTO como patrocinante (firma también la persona física)', apoderado: 'REPRESENTO como apoderado (firmo solo yo)' };
   const partesTexto = (e.partes?.length)
     ? e.partes.map(p => `${roles[p.rol]||p.rol}: ${p.nombre}${p.cuit?' ('+p.cuit+')':''}${caracter[p.rolPropio]?' — '+caracter[p.rolPropio]:''}${p.letrados?.length?' — Letrado/s: '+p.letrados.map(l=>l.nombre+(l.matricula?' '+l.matricula:'')).join(', '):''}` ).join('\n')
-    : `Cliente/Actor: ${e.cliente||'—'}\nDemandado: ${e.contraparte||'—'}`;
+    : `Cliente: ${e.cliente||'—'}\nContraparte: ${e.contraparte||'—'}\n(Partes sin cargar en la ficha: no asumas quién es actor ni demandado.)`;
 
   return `EXPEDIENTE: ${e.caratula||'—'}
 N°: ${e.numero||'—'} | Fuero: ${e.fuero||'—'} | Juzgado: ${e.juzgado||'—'}
