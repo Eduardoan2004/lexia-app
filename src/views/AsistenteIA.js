@@ -192,7 +192,7 @@ export async function procesarDocIA(file) {
     if (aviso) { status.textContent = '⚠️ ' + aviso; status.style.color = '#c0392b'; }
     status.textContent = '⏳ Subiendo a la nube...';
     try {
-      const result = await subirArchivoCloudinary(file, pct => { status.textContent = `⏳ Subiendo ${pct}%...`; });
+      const result = await subirArchivo(file, pct => { status.textContent = `⏳ Subiendo ${pct}%...`; });
       window._currentDocUrl = result.url;
       if (!window._docTextoIA.startsWith('[')) {
         status.textContent = `✅ ${file.name} — ${window._docTextoIA.length.toLocaleString('es-AR')} caracteres leídos, listo para analizar`;
@@ -204,6 +204,27 @@ export async function procesarDocIA(file) {
       status.style.color = '#0B7A4E';
     }
   } catch (e) { status.textContent = '❌ Error: ' + e.message; status.style.color = '#c0392b'; }
+}
+
+// Sube el archivo a Firebase Storage (privado, con reglas por usuario: storage.rules).
+// Si Storage no está habilitado o falla, usa Cloudinary como antes.
+export async function subirArchivo(file, onProgress) {
+  const uid = window._fbUser?.uid;
+  if (uid) {
+    try {
+      const { getStorage, ref, uploadBytesResumable, getDownloadURL } = await import('firebase/storage');
+      const { app } = await import('../services/firebase.js');
+      const ruta = `lexia/${uid}/documentos/${Date.now()}-${file.name.replace(/[^\w.\-]+/g, '_')}`;
+      const r = ref(getStorage(app), ruta);
+      const tarea = uploadBytesResumable(r, file, { contentType: file.type || undefined });
+      await new Promise((res, rej) => tarea.on('state_changed',
+        s => onProgress?.(Math.round(s.bytesTransferred / s.totalBytes * 100)), rej, res));
+      return { url: await getDownloadURL(r), publicId: ruta, proveedor: 'firebase', formato: file.name.split('.').pop(), tamanio: file.size, paginas: 1 };
+    } catch (e) {
+      console.warn('Firebase Storage no disponible, se usa Cloudinary:', e.code || e.message);
+    }
+  }
+  return subirArchivoCloudinary(file, onProgress);
 }
 
 export async function subirArchivoCloudinary(file, onProgress) {
@@ -561,6 +582,7 @@ window.sendAIConRespDiv      = sendAIConRespDiv;
 window.initIATab             = initIATab;
 window.procesarDocIA         = procesarDocIA;
 window.subirArchivoCloudinary = subirArchivoCloudinary;
+window.subirArchivo           = subirArchivo;
 window.analizarDocumentoIA   = analizarDocumentoIA;
 window.copiarResultadoIA     = copiarResultadoIA;
 window.guardarActosDeIA      = guardarActosDeIA;

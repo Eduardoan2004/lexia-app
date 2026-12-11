@@ -133,7 +133,7 @@ export async function guardarDocumento() {
     const btnGuardar = document.querySelector('#modal-doc .btn-primary');
     if (btnGuardar) { btnGuardar.disabled = true; btnGuardar.textContent = '⏳ Subiendo...'; }
     try {
-      const result = await window.subirArchivoCloudinary?.(archivo, pct => {
+      const result = await (window.subirArchivo || window.subirArchivoCloudinary)?.(archivo, pct => {
         if (btnGuardar) btnGuardar.textContent = `⏳ Subiendo ${pct}%...`;
       });
       if (result) { archivoUrl = result.url; archivoPublicId = result.publicId; archivoTamanio = result.tamanio; archivoNombre = archivo.name; archivoTipo = archivo.type; }

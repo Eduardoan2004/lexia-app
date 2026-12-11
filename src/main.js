@@ -20,6 +20,7 @@ import './utils/helpers.js';      // escapeHtml, badgeEstado, calcVencimiento, f
 
 // ── Módulos ya migrados ──────────────────────────────────
 import './services/modules.js';   // gestión de módulos IA
+import './services/datos.js';     // backup completo, restauración y borrado seguro
 import './views/Dashboard.js';        // KPIs y tabla de expedientes recientes
 import './views/Notificaciones.js';   // alertas de vencimiento y panel de notificaciones
 import './views/Clientes.js';         // grid, edición y eliminación de clientes
@@ -58,7 +59,18 @@ getRedirectResult(auth)
   });
 
 // ── Auth state listener ──────────────────────────────────
+// ── Acceso limitado (opcional) ─────────────────────────────
+// Si en Netlify se define VITE_ALLOWED_EMAILS (correos separados por coma),
+// solo esas cuentas pueden entrar. Sin la variable, no cambia nada.
+const CORREOS_PERMITIDOS = (import.meta.env?.VITE_ALLOWED_EMAILS || '')
+  .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+
 onAuthStateChanged(auth, user => {
+  if (user && CORREOS_PERMITIDOS.length && !CORREOS_PERMITIDOS.includes((user.email || '').toLowerCase())) {
+    alert('Esta cuenta no tiene acceso a EANDRES SIL.');
+    signOut(auth);
+    return;
+  }
   if (user) {
     window._fbUser = user;
     document.getElementById('login-screen').style.display = 'none';
