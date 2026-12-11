@@ -370,7 +370,7 @@ export async function obtenerContextoExpediente() {
   const caracter = { patrocinante: 'REPRESENTO como patrocinante (firma también la persona física)', apoderado: 'REPRESENTO como apoderado (firmo solo yo)' };
   const partesTexto = (e.partes?.length)
     ? e.partes.map(p => `${roles[p.rol]||p.rol}: ${p.nombre}${p.cuit?' ('+p.cuit+')':''}${caracter[p.rolPropio]?' — '+caracter[p.rolPropio]:''}${p.letrados?.length?' — Letrado/s: '+p.letrados.map(l=>l.nombre+(l.matricula?' '+l.matricula:'')).join(', '):''}` ).join('\n')
-    : `Cliente/Actor: ${e.cliente||'—'}\nDemandado: ${e.contraparte||'—'}`;
+    : `Mi cliente (${rolTexto()}): ${e.cliente||'—'}\nContraparte: ${e.contraparte||'—'}`;
 
   return `EXPEDIENTE: ${e.caratula||'—'}
 N°: ${e.numero||'—'} | Fuero: ${e.fuero||'—'} | Juzgado: ${e.juzgado||'—'}
