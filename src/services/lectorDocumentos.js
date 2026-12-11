@@ -77,3 +77,5 @@ export function textoParaIA(texto, limite = LIMITE_DOCUMENTO) {
     recortado: true
   };
 }
+
+window.extraerTextoDocumento = extraerTextoDocumento;
