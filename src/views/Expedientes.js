@@ -2,11 +2,12 @@
 //  EANDRES SIL — Vista: Expedientes
 // ════════════════════════════════════════════════════════
 
-import { escapeHtml, badgeEstado, calcVencimiento, showToast } from '../utils/helpers.js';
+import { escapeHtml, badgeEstado, calcVencimiento, showToast, hoyISO } from '../utils/helpers.js';
 import {
   db, collection, doc, addDoc, setDoc, getDoc, getDocs,
   deleteDoc, onSnapshot, query, orderBy, where, serverTimestamp
 } from '../services/firebase.js';
+import { borrarExpedienteCompleto, descargarBackupCompleto } from '../services/datos.js';
 
 // ────────────────────────────────────────────────────────
 // HELPERS INTERNOS
@@ -400,7 +401,7 @@ export async function eliminarActo(id) {
 
 export async function guardarNuevoActo() {
   const parte  = document.getElementById('acto-parte')?.value || 'tribunal';
-  const fecha  = document.getElementById('acto-fecha')?.value || new Date().toISOString().slice(0, 10);
+  const fecha  = document.getElementById('acto-fecha')?.value || hoyISO();
   const titulo = document.getElementById('acto-titulo')?.value?.trim();
   const desc   = document.getElementById('acto-desc')?.value?.trim() || '';
   if (!titulo) { alert('El tipo de acto es obligatorio'); return; }
@@ -452,10 +453,10 @@ export async function guardarNuevoExp() {
 }
 
 export async function deleteExpediente(id) {
-  if (!confirm('¿Eliminar este expediente? Esta acción no se puede deshacer.')) return;
+  if (!confirm('¿Eliminar este expediente con sus movimientos, actos y documentos?\n\nAntes de borrar se descarga una copia en JSON que se puede restaurar desde Configuración → Copia de seguridad.')) return;
   const uid = window._fbUser?.uid; if (!uid) return;
   try {
-    await deleteDoc(doc(db, `lexia/${uid}/expedientes/${id}`));
+    await borrarExpedienteCompleto(uid, id);
     window.navigate?.('expedientes');
   } catch (e) { alert('Error al eliminar: ' + e.message); }
 }
@@ -555,11 +556,12 @@ export function deseleccionarTodos() {
 export async function bulkEliminarExpedientes() {
   const checks = document.querySelectorAll('.exp-checkbox:checked');
   if (!checks.length) return;
-  if (!confirm(`¿Eliminar ${checks.length} expediente(s)? Esta acción no se puede deshacer.`)) return;
+  if (!confirm(`¿Eliminar ${checks.length} expediente(s) con sus movimientos, actos y documentos?\n\nAntes de borrar se descarga un backup completo en JSON.`)) return;
   const uid = window._fbUser?.uid; if (!uid) return;
   const ids = [...checks].map(c => c.dataset.id);
   try {
-    await Promise.all(ids.map(id => deleteDoc(doc(db, `lexia/${uid}/expedientes/${id}`))));
+    await descargarBackupCompleto();
+    for (const id of ids) await borrarExpedienteCompleto(uid, id, { descargarCopia: false });
     deseleccionarTodos();
   } catch (e) { alert('Error al eliminar: ' + e.message); }
 }

@@ -1,3 +1,4 @@
+import { fechaLocal, hoyISO } from '../utils/helpers.js';
 // ─── CALCULADORAS JURÍDICAS ───
 
 export function mostrarCalc(id) {
@@ -38,7 +39,7 @@ export function initCalculadoras() {
     }
   }
   // Set today as default end date
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hoyISO();
   const todayDMY = today.split('-').reverse().join('/');
   const ciPago = document.getElementById('ci-fecha-pago');
   if (ciPago && !ciPago.value) ciPago.value = today;
@@ -60,7 +61,7 @@ export function calcularIntereses() {
     return;
   }
 
-  const d1 = new Date(fechaHecho), d2 = new Date(fechaDet), d3 = new Date(fechaPago);
+  const d1 = fechaLocal(fechaHecho), d2 = fechaLocal(fechaDet), d3 = fechaLocal(fechaPago);
   const dias1 = Math.max(0, Math.round((d2 - d1) / (1000 * 60 * 60 * 24)));
   const tasa6pct = monto * 0.06 * dias1 / 365;
   const capitalizado = monto + tasa6pct;
@@ -81,9 +82,9 @@ export function calcularIntereses() {
       <tr><td style="padding:6px 10px;color:var(--muted)">Período 1 — ${dias1} días × 6% anual</td><td style="padding:6px 10px;text-align:right;font-family:monospace">${fmt(tasa6pct)}</td></tr>
       <tr style="background:#F5F8FC"><td style="padding:6px 10px;color:var(--muted)">Total capitalizado</td><td style="padding:6px 10px;text-align:right;font-family:monospace">${fmt(capitalizado)}</td></tr>
       <tr><td style="padding:6px 10px;color:var(--muted)">Período 2 — ${dias2} días × Tasa BAPRO (~60% anual)*</td><td style="padding:6px 10px;text-align:right;font-family:monospace">${fmt(interesBAPRO)}</td></tr>
-      <tr style="background:#0F2244;color:#fff;font-weight:700"><td style="padding:8px 10px;border-radius:0 0 0 6px">TOTAL A RECLAMAR</td><td style="padding:8px 10px;text-align:right;font-family:monospace;border-radius:0 0 6px 0">${fmt(totalReclamar)}</td></tr>
+      <tr style="background:#0F2244;color:#fff;font-weight:700"><td style="padding:8px 10px;border-radius:0 0 0 6px">RESULTADO ESTIMADO (referencia)</td><td style="padding:8px 10px;text-align:right;font-family:monospace;border-radius:0 0 6px 0">${fmt(totalReclamar)}</td></tr>
     </table>
-    <div style="font-size:10.5px;color:var(--muted);margin-top:10px">* La tasa BAPRO es aproximada. Para liquidación judicial verificar la tasa vigente en el BCRA para la fecha de pago.</div>
+    <div style="font-size:11px;color:#C0392B;margin-top:10px;font-weight:600">⚠️ Cálculo orientativo con tasa fija (6% + ~60% anual). No usar para liquidaciones ni para informar montos a clientes: el criterio del estudio es el resultado de la calculadora del BCRA con el piso del art. 55 de la Ley 27.802.</div>
     <button onclick="copiarCalcResultado('ci-resultado')" class="btn btn-secondary btn-sm" style="margin-top:10px">📋 Copiar resultado</button>
   `;
 }

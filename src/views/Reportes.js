@@ -2,8 +2,9 @@
 //  EANDRES SIL — Vista: Reportes y Backup
 // ════════════════════════════════════════════════════════
 
-import { fmtPeso } from '../utils/helpers.js';
+import { fmtPeso, fechaLocal, hoyISO } from '../utils/helpers.js';
 import { db, collection, getDocs } from '../services/firebase.js';
+import { descargarBackupCompleto, restaurarBackup } from '../services/datos.js';
 
 // ── Mostrar / cerrar reporte ──────────────────────────────
 export function showReport(type) {
@@ -27,10 +28,10 @@ export function renderReportDynamic(type) {
 
   const filteredExps = exps.filter(e => {
     if (period === 'Todos los años') return true;
-    if (period === 'Últimos 6 meses')  { const d = new Date(now); d.setMonth(d.getMonth()-6);       return !e.fechaInicio || new Date(e.fechaInicio) >= d; }
-    if (period === 'Últimos 12 meses') { const d = new Date(now); d.setFullYear(d.getFullYear()-1); return !e.fechaInicio || new Date(e.fechaInicio) >= d; }
+    if (period === 'Últimos 6 meses')  { const d = new Date(now); d.setMonth(d.getMonth()-6);       return !e.fechaInicio || fechaLocal(e.fechaInicio) >= d; }
+    if (period === 'Últimos 12 meses') { const d = new Date(now); d.setFullYear(d.getFullYear()-1); return !e.fechaInicio || fechaLocal(e.fechaInicio) >= d; }
     if (!e.fechaInicio) return true;
-    return new Date(e.fechaInicio).getFullYear().toString() === period;
+    return fechaLocal(e.fechaInicio).getFullYear().toString() === period;
   });
 
   const colors = ['var(--gold)','var(--info)','var(--success)','var(--burgundy)','var(--warning)','var(--muted)'];
@@ -101,29 +102,27 @@ export function renderReportDynamic(type) {
 // ── Backup JSON ───────────────────────────────────────────
 export async function exportarBackupJSON() {
   const status = document.getElementById('backup-status');
-  if (status) status.textContent = '⏳ Generando backup...';
+  if (status) status.textContent = '⏳ Generando backup completo...';
   try {
-    const uid = window._fbUser?.uid; if (!uid) { alert('Iniciá sesión primero'); return; }
-    const [expSnap, cliSnap, evtSnap, honSnap, docSnap] = await Promise.all([
-      getDocs(collection(db, `lexia/${uid}/expedientes`)),
-      getDocs(collection(db, `lexia/${uid}/clientes`)),
-      getDocs(collection(db, `lexia/${uid}/eventos`)),
-      getDocs(collection(db, `lexia/${uid}/honorarios`)),
-      getDocs(collection(db, `lexia/${uid}/documentos`)).catch(() => ({ docs: [] })),
-    ]);
-    const backup = {
-      version: '1.0', fecha: new Date().toISOString(), usuario: window._fbUser.email,
-      expedientes: expSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-      clientes:    cliSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-      eventos:     evtSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-      honorarios:  honSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-      documentos:  docSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-    };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-    const a    = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `lexia-backup-${new Date().toISOString().slice(0,10)}.json` });
-    a.click(); URL.revokeObjectURL(a.href);
-    if (status) status.textContent = `✅ Backup exportado: ${backup.expedientes.length} expedientes, ${backup.clientes.length} clientes.`;
-  } catch (e) { if (status) status.textContent = '❌ Error: ' + e.message; }
+    const resumen = await descargarBackupCompleto();
+    if (status) status.textContent = `✅ Backup exportado: ${resumen}. Las claves de API no se incluyen.`;
+  } catch (e) {
+    if (status) status.textContent = '❌ Error: ' + e.message;
+  }
+}
+
+// ── Restaurar backup JSON ─────────────────────────────────
+export async function importarBackupJSON(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const status = document.getElementById('backup-status');
+  try {
+    if (status) status.textContent = '⏳ Restaurando...';
+    const n = await restaurarBackup(file);
+    if (status) status.textContent = n == null ? '' : `✅ Restauración completa: ${n} registros.`;
+  } catch (e) {
+    if (status) status.textContent = '❌ Error al restaurar: ' + e.message;
+  } finally { input.value = ''; }
 }
 
 // ── Backup Excel (CSV) ────────────────────────────────────
@@ -145,7 +144,7 @@ export async function exportarBackupExcel() {
     csv += '\nHONORARIOS\nExpediente,Concepto,Monto,Estado,Fecha\n';
     honSnap.docs.forEach(d => { const h = d.data(); csv += [h.expediente,h.concepto,h.monto,h.estado,h.fecha].map(esc).join(',') + '\n'; });
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
-    const a    = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `lexia-backup-${new Date().toISOString().slice(0,10)}.csv` });
+    const a    = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `lexia-backup-${hoyISO()}.csv` });
     a.click(); URL.revokeObjectURL(a.href);
     if (status) status.textContent = `✅ Excel exportado: ${expSnap.docs.length} expedientes.`;
   } catch (e) { if (status) status.textContent = '❌ Error: ' + e.message; }
@@ -159,4 +158,5 @@ window.exportReport         = exportReport;
 window.printReport          = printReport;
 window.renderReportDynamic  = renderReportDynamic;
 window.exportarBackupJSON   = exportarBackupJSON;
+window.importarBackupJSON   = importarBackupJSON;
 window.exportarBackupExcel  = exportarBackupExcel;

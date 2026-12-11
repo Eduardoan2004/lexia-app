@@ -2,7 +2,7 @@
 //  EANDRES SIL — Vista: Agenda
 // ════════════════════════════════════════════════════════
 
-import { escapeHtml } from '../utils/helpers.js';
+import { escapeHtml, hoyISO } from '../utils/helpers.js';
 import { db, collection, doc, onSnapshot, query, orderBy, updateDoc, deleteDoc } from '../services/firebase.js';
 
 let _agendaMesOffset = 0;
@@ -100,7 +100,7 @@ export async function marcarCumplido(id) {
   try {
     await updateDoc(doc(db, `lexia/${uid}/eventos/${id}`), {
       cumplido:      true,
-      fechaCumplido: new Date().toISOString().slice(0, 10)
+      fechaCumplido: hoyISO()
     });
     window.checkAlertasVencimiento?.();
   } catch (e) { alert('Error: ' + e.message); }

@@ -4,6 +4,7 @@
 //  guardarDocumento, abrirModalDoc, handleDocFile
 // ════════════════════════════════════════════════════════
 
+import { hoyISO } from '../utils/helpers.js';
 import { db, collection, doc, addDoc, getDocs, deleteDoc, query, where, serverTimestamp } from '../services/firebase.js';
 
 const fbCol = col     => collection(db, 'lexia', window._fbUser.uid, col);
@@ -109,7 +110,7 @@ export function abrirModalDoc() {
     if (nombreEl && exp && !nombreEl.value) nombreEl.placeholder = `Ej: Sentencia — ${(exp.caratula || '').substring(0, 40)}`;
   }
   const fechaEl = document.getElementById('doc-fecha');
-  if (fechaEl && !fechaEl.value) fechaEl.value = new Date().toISOString().slice(0, 10);
+  if (fechaEl && !fechaEl.value) fechaEl.value = hoyISO();
 }
 
 // ── Guardar documento ─────────────────────────────────────
@@ -118,7 +119,7 @@ export async function guardarDocumento() {
   const nombre    = document.getElementById('doc-nombre')?.value?.trim();
   const expId     = document.getElementById('doc-exp-sel')?.value || window.currentExpId || '';
   const categoria = document.getElementById('doc-categoria')?.value || 'Escrito judicial';
-  const fecha     = document.getElementById('doc-fecha')?.value || new Date().toISOString().slice(0, 10);
+  const fecha     = document.getElementById('doc-fecha')?.value || hoyISO();
   const notas     = document.getElementById('doc-notas')?.value?.trim() || '';
   const archivo   = window._docFile;
   if (!nombre && !archivo) { alert('Ingresá al menos el nombre del documento'); return; }
@@ -132,7 +133,7 @@ export async function guardarDocumento() {
     const btnGuardar = document.querySelector('#modal-doc .btn-primary');
     if (btnGuardar) { btnGuardar.disabled = true; btnGuardar.textContent = '⏳ Subiendo...'; }
     try {
-      const result = await window.subirArchivoCloudinary?.(archivo, pct => {
+      const result = await (window.subirArchivo || window.subirArchivoCloudinary)?.(archivo, pct => {
         if (btnGuardar) btnGuardar.textContent = `⏳ Subiendo ${pct}%...`;
       });
       if (result) { archivoUrl = result.url; archivoPublicId = result.publicId; archivoTamanio = result.tamanio; archivoNombre = archivo.name; archivoTipo = archivo.type; }

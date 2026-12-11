@@ -2,7 +2,7 @@
 //  EANDRES SIL — Vista: Dashboard
 // ════════════════════════════════════════════════════════
 
-import { escapeHtml, badgeEstado, calcVencimiento } from '../utils/helpers.js';
+import { escapeHtml, badgeEstado, calcVencimiento, fechaLocal } from '../utils/helpers.js';
 
 // ── KPIs del panel principal ─────────────────────────────
 export function renderDashboardKPIs() {
@@ -16,7 +16,7 @@ export function renderDashboardKPIs() {
   const venc7 = exps.filter(e => {
     const f = e.proxVencimiento || e.fechaVencimiento;
     if (!f) return false;
-    const d = new Date(f); d.setHours(0, 0, 0, 0);
+    const d = fechaLocal(f); d.setHours(0, 0, 0, 0);
     const diff = Math.round((d - hoy) / 86400000);
     return diff >= 0 && diff <= 7;
   }).length;
@@ -24,7 +24,7 @@ export function renderDashboardKPIs() {
   const urgentes = exps.filter(e => {
     const f = e.proxVencimiento || e.fechaVencimiento;
     if (!f) return false;
-    const d = new Date(f); d.setHours(0, 0, 0, 0);
+    const d = fechaLocal(f); d.setHours(0, 0, 0, 0);
     return Math.round((d - hoy) / 86400000) <= 1;
   }).length;
 
@@ -82,13 +82,13 @@ export function renderDashboardVencimientos() {
     .filter(e => {
       const f = e.proxVencimiento || e.fechaVencimiento;
       if (!f) return false;
-      const d = new Date(f); d.setHours(0, 0, 0, 0);
+      const d = fechaLocal(f); d.setHours(0, 0, 0, 0);
       const diff = Math.round((d - hoy) / 86400000);
       return diff >= 0 && diff <= 7;
     })
     .sort((a, b) =>
-      new Date(a.proxVencimiento || a.fechaVencimiento) -
-      new Date(b.proxVencimiento || b.fechaVencimiento)
+      fechaLocal(a.proxVencimiento || a.fechaVencimiento) -
+      fechaLocal(b.proxVencimiento || b.fechaVencimiento)
     )
     .slice(0, 5);
 
@@ -102,7 +102,7 @@ export function renderDashboardVencimientos() {
   const meses = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 
   cont.innerHTML = proximos.map(e => {
-    const f    = new Date(e.proxVencimiento || e.fechaVencimiento);
+    const f    = fechaLocal(e.proxVencimiento || e.fechaVencimiento);
     const diff = Math.round((f - hoy) / 86400000);
     const cls  = diff <= 2 ? 'urgent' : 'warning';
     return `<div class="venc-item ${cls}" onclick="openExpediente('${e.id}')">

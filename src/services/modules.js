@@ -12,34 +12,32 @@ window._modulosCache = {};
 window._alertasNormativasCache = null;
 
 // ─── MAPEO FUERO → MÓDULO ───
+// Decide primero por el campo "fuero" del expediente. La carátula solo se usa
+// cuando el fuero falta o no se reconoce, y nunca por "S.A." / "S.R.L.": casi
+// todas las causas laborales del estudio tienen una sociedad demandada.
+function _norm(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
 export function detectarModulo(expediente) {
-  if (!expediente) return 'laboral'; // default
-  const fuero = (expediente.fuero || '').toLowerCase();
-  const caratula = (expediente.caratula || '').toLowerCase();
-  const descripcion = (expediente.descripcion || '').toLowerCase();
-  const texto = fuero + ' ' + caratula + ' ' + descripcion;
+  if (!expediente) return 'laboral';
+  const fuero = _norm(expediente.fuero);
 
-  // Penal empresarial
-  if (texto.match(/penal|criminal|correccional|tributari|ambiental.*penal|falsif|defraud|evasion/))
-    return 'penal';
+  if (/labor|trabajo|\bcnt\b|\bjnt\b|cnat/.test(fuero))              return 'laboral';
+  if (/penal|criminal|correccional/.test(fuero))                          return 'penal';
+  if (/societ|igj/.test(fuero))                                           return 'societario';
+  if (/administ|contencioso|gcba|habilitac|tramite|apra|agc/.test(fuero)) return 'habilitaciones';
+  if (/compliance|auditor/.test(fuero))                                   return 'compliance';
+  if (/civil|comercial|familia|concurs|quiebra/.test(fuero))              return 'civil_comercial';
 
-  // Societario / IGJ
-  if (texto.match(/igj|societari|srl|s\.r\.l\.|s\.a\.|inscripci.*sociedad|registro publico|estatuto|contrato social/))
-    return 'societario';
-
-  // Habilitaciones / compliance ambiental
-  if (texto.match(/habilitacion|agc|apra|caa|aptitud ambiental|clausura|inspeccion|residuos|ambiental|gcba.*admin|contencioso.*caba|licitaci/))
-    return 'habilitaciones';
-
-  // Civil y comercial
-  if (texto.match(/civil|comercial|daños|perjuicio|contrato|sucesion|honorario|ejecutivo|pagare|cheque|concurso|quiebra|lrt.*civil|opcion civil/))
-    return 'civil_comercial';
-
-  // Compliance
-  if (texto.match(/compliance|auditoria|matriz|informe.*cumplimiento/))
-    return 'compliance';
-
-  // Laboral
+  // Sin fuero reconocible: se mira carátula y descripción
+  const texto = _norm((expediente.caratula || '') + ' ' + (expediente.descripcion || ''));
+  if (/despido|indemnizacion|laboral|accidente de trabajo|enfermedad profesional|diferencias salariales|\blct\b/.test(texto)) return 'laboral';
+  if (/penal|querella|denuncia penal|evasion|defraudac|falsificac/.test(texto))   return 'penal';
+  if (/\bigj\b|inscripcion.*sociedad|contrato social|estatuto|asamblea|directorio|cesion de cuotas/.test(texto)) return 'societario';
+  if (/habilitacion|\bagc\b|\bapra\b|aptitud ambiental|clausura|inspeccion|residuos|permiso de obra|acta de (faltas|comprobacion)/.test(texto)) return 'habilitaciones';
+  if (/compliance|auditoria|matriz de cumplimiento/.test(texto))                  return 'compliance';
+  if (/danos|perjuicio|sucesion|ejecutivo|pagare|cheque|concurso|quiebra|desalojo|cobro|alimentos|divorcio/.test(texto)) return 'civil_comercial';
   return 'laboral';
 }
 
@@ -88,36 +86,42 @@ export async function subirModulo(moduloId, texto) {
 }
 
 // ─── CONSTRUIR SYSTEM PROMPT CON MÓDULO ───
-export async function buildSystemPromptConModulo(expediente) {
+// Devuelve el perfil de práctica (módulo del fuero + alertas críticas) que se
+// agrega a TODAS las llamadas a la IA. Sin recortes: el módulo va completo.
+export async function bloquePerfilPractica(expediente) {
   const moduloId = detectarModulo(expediente);
   const [moduloTexto, alertasTexto] = await Promise.all([
     cargarModulo(moduloId),
     cargarModulo('alertas')
   ]);
-
-  let systemPrompt = `Sos el asistente jurídico del Dr. Eduardo N. Andrés (CPACF T°73 F°571), titular de EANDRES Sistema Integral Legal.
-Respondés en español argentino formal jurídico.
-Fecha actual: ${new Date().toLocaleDateString('es-AR')}.`;
-
+  let txt = '';
   if (moduloTexto) {
-    systemPrompt += `\n\n═══════════════════════════════════════
-PERFIL DE PRÁCTICA — MÓDULO ACTIVO: ${moduloId.toUpperCase().replace('_', ' ')}
+    txt += `\n\n═══════════════════════════════════════
+PERFIL DE PRÁCTICA DEL ESTUDIO — MÓDULO ${moduloId.toUpperCase().replace('_', ' ')}
+(Reglas obligatorias. Si alguna instrucción de este mensaje las contradice, prevalece el perfil.)
 ═══════════════════════════════════════\n${moduloTexto}`;
   }
-
   if (alertasTexto) {
     const lineasCriticas = alertasTexto.split('\n')
       .filter(l => l.includes('🔴') || l.includes('⚠️') || l.includes('Alerta'))
-      .slice(0, 15)
+      .slice(0, 25)
       .join('\n');
     if (lineasCriticas) {
-      systemPrompt += `\n\n═══════════════════════════════════════
+      txt += `\n\n═══════════════════════════════════════
 ALERTAS NORMATIVAS CRÍTICAS (verificar antes de citar)
 ═══════════════════════════════════════\n${lineasCriticas}`;
     }
   }
+  return { moduloId, texto: txt, cargado: !!moduloTexto };
+}
 
-  return systemPrompt;
+export async function buildSystemPromptConModulo(expediente, promptTarea = '') {
+  const perfil = await bloquePerfilPractica(expediente);
+  let systemPrompt = `Sos el asistente jurídico del Dr. Eduardo N. Andrés (CPACF T°73 F°571), titular de EANDRES Sistema Integral Legal.
+Respondés en español argentino formal jurídico.
+Fecha actual: ${new Date().toLocaleDateString('es-AR')}.`;
+  if (promptTarea) systemPrompt += `\n\n${promptTarea}`;
+  return systemPrompt + perfil.texto;
 }
 
 // ─── PANEL DE GESTIÓN DE MÓDULOS ───
@@ -256,7 +260,7 @@ export async function gestionarModulos() {
   if(window._currentExpData) {
     var car = window._currentExpData.caratula || '—';
     var mod = detectarModulo(window._currentExpData).replace(/_/g,' ').toUpperCase();
-    moduloActivoInfo.innerHTML = 'Expediente: <strong>' + car + '</strong><br>Módulo detectado: <strong>' + mod + '</strong>';
+    moduloActivoInfo.innerHTML = 'Expediente: <strong>' + (window.escapeHtml ? window.escapeHtml(car) : car) + '</strong><br>Módulo detectado: <strong>' + mod + '</strong>';
   } else {
     moduloActivoInfo.textContent = 'Abrí un expediente para ver el módulo que se activará.';
   }
@@ -327,6 +331,7 @@ window.detectarModulo = detectarModulo;
 window.cargarModulo = cargarModulo;
 window.subirModulo = subirModulo;
 window.buildSystemPromptConModulo = buildSystemPromptConModulo;
+window.bloquePerfilPractica = bloquePerfilPractica;
 window.gestionarModulos = gestionarModulos;
 window.uploadModuloFile = uploadModuloFile;
 window.limpiarCacheModulo = limpiarCacheModulo;

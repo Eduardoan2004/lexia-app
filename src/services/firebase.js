@@ -22,7 +22,9 @@ import {
   query, 
   where, 
   orderBy, 
-  serverTimestamp 
+  serverTimestamp,
+  Timestamp,
+  writeBatch
 } from 'firebase/firestore';
 
 const firebaseConfig = {
@@ -41,6 +43,7 @@ const db       = getFirestore(app);
 const provider = new GoogleAuthProvider();
 
 export {
+  app,
   auth,
   db,
   provider,
@@ -61,5 +64,7 @@ export {
   query,
   where,
   orderBy,
-  serverTimestamp
+  serverTimestamp,
+  Timestamp,
+  writeBatch
 };

@@ -8,9 +8,10 @@
 
 <!-- Firebase -->
 <script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
-  import { getFirestore, collection, addDoc, getDocs, query, orderBy, serverTimestamp }
-    from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getAuth, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getFirestore, collection, addDoc, getDocs, query, orderBy, serverTimestamp, doc, getDoc }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyDnQc6ITAc9XxhbrsLqsTwJuQ9ZM_8J8lY",
@@ -22,30 +23,58 @@
     measurementId: "G-KC2F55PNNR"
   };
 
-  const UID = 'NTpdPanMPNdfCcqa9DhSsiGWG7j2';
+  const app  = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db   = getFirestore(app);
 
-  const app = initializeApp(firebaseConfig);
-  const db = getFirestore(app);
+  // ── Puente de sesión desde EANDRES SIL (antes este módulo no tenía sesión
+  //    y usaba un UID fijo: con las reglas de Firestore, toda lectura fallaba)
+  window.addEventListener('message', async (e) => {
+    if (e.source !== window.parent) return;
+    if (e.data?.type !== 'LEXIA_AUTH' || !e.data.idToken) return;
+    try {
+      const resp = await fetch('/api/mint-bridge-token', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: e.data.idToken })
+      });
+      const { customToken, error } = await resp.json();
+      if (customToken) await signInWithCustomToken(auth, customToken);
+      else console.warn('LexIA bridge:', error);
+    } catch (err) { console.warn('LexIA bridge error:', err.message); }
+  });
+  if (window.parent !== window) {
+    const _lexiaReady = setInterval(() => window.parent.postMessage({ type: 'LEXIA_READY' }, '*'), 700);
+    window.addEventListener('message', (e) => { if (e.data?.type === 'LEXIA_AUTH') clearInterval(_lexiaReady); });
+    setTimeout(() => clearInterval(_lexiaReady), 8000);
+  }
+
   window.__db = db;
-  window.__uid = UID;
   window.__fsCollection = collection;
   window.__fsAddDoc = addDoc;
   window.__fsGetDocs = getDocs;
   window.__fsQuery = query;
   window.__fsOrderBy = orderBy;
   window.__fsTimestamp = serverTimestamp;
-  window.__normativasRef  = () => collection(db, 'lexia', UID, 'normativas');
-  window.__clientesRef    = () => collection(db, 'lexia', UID, 'clientes');
+  window.__normativasRef  = () => collection(db, 'lexia', window.__uid, 'normativas');
+  window.__clientesRef    = () => collection(db, 'lexia', window.__uid, 'clientes');
 
-  // Cargar clientes al inicio
-  window.addEventListener('DOMContentLoaded', async () => {
+  // Clave y modelo de Gemini guardados en Configuración → Asistente IA
+  window.__geminiConfig = async () => {
+    const snap = await getDoc(doc(db, `lexia/${window.__uid}/config/settings`));
+    const d = snap.exists() ? snap.data() : {};
+    return { key: (d.geminiKey || '').trim(), modelo: (d.geminiModel || 'gemini-3-flash-preview').trim() };
+  };
+
+  onAuthStateChanged(auth, async (user) => {
+    if (!user) return;
+    window.__uid = user.uid;
     try {
-      const snap = await getDocs(query(collection(db, 'lexia', UID, 'clientes'), orderBy('nombre')));
+      const snap = await getDocs(query(collection(db, 'lexia', user.uid, 'clientes'), orderBy('nombre')));
       const sel = document.getElementById('clienteSelect');
-      snap.forEach(doc => {
-        const d = doc.data();
+      snap.forEach(d0 => {
+        const d = d0.data();
         const opt = document.createElement('option');
-        opt.value = doc.id;
+        opt.value = d0.id;
         opt.textContent = d.nombre + (d.tipo ? ' — ' + d.tipo : '');
         opt.dataset.nombre = d.nombre;
         sel.appendChild(opt);
@@ -838,31 +867,26 @@ async function generarInforme() {
   const prompt = buildPrompt(numero, sectorLabel);
 
   try {
-    const messages = [];
-    if (pdfBase64) {
-      messages.push({
-        role: 'user',
-        content: [
-          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdfBase64 } },
-          { type: 'text', text: prompt }
-        ]
-      });
-    } else {
-      messages.push({ role: 'user', content: prompt });
-    }
+    if (!window.__uid) throw new Error('Sin sesión: abrí este módulo desde EANDRES SIL.');
+    const { key, modelo } = await window.__geminiConfig();
+    if (!key) throw new Error('Configurá la API key de Gemini en Configuración → Asistente IA.');
 
-    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    const parts = [];
+    if (pdfBase64) parts.push({ inline_data: { mime_type: 'application/pdf', data: pdfBase64 } });
+    parts.push({ text: prompt });
+
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 1000,
-        messages
+        system_instruction: { parts: [{ text: 'No tenés acceso a internet. No inventes normas, artículos, fechas ni fallos: usá solo el texto provisto y marcá [VERIFICAR] lo que no surja de él. Respondé únicamente con JSON válido.' }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' }
       })
     });
-
     const data = await resp.json();
-    const raw  = data.content?.map(b => b.text || '').join('');
+    if (!resp.ok) throw new Error(data.error?.message || 'Error ' + resp.status);
+    const raw  = (data.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
 
     let parsed;
     try {

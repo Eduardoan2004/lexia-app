@@ -4,8 +4,10 @@
 
 import { escapeHtml } from '../utils/helpers.js';
 import { db, doc, getDoc, setDoc } from '../services/firebase.js';
+import { GEMINI_MODEL_DEFAULT } from '../services/iaConfig.js';
 
-const GEMINI_MODEL = 'gemini-3-flash-preview';
+// Un valor enmascarado ("AIza••••") nunca es una clave real.
+const esMascara = v => /•/.test(v || '');
 
 // ── Iniciales del nombre para el avatar ──────────────────
 export function calcularIniciales(nombre) {
@@ -88,7 +90,8 @@ export async function getApiKey() {
     if (!uid) return null;
     const snap = await getDoc(doc(db, `lexia/${uid}/config/settings`));
     if (!snap.exists()) return null;
-    const raw  = (snap.data().geminiKey || snap.data().anthropicKey || '').replace(/[^ -~]/g, '').trim();
+    // Solo la clave de Gemini: antes se usaba anthropicKey como respaldo y se enviaba a Google.
+    const raw  = (snap.data().geminiKey || '').replace(/[^ -~]/g, '').trim();
     return raw || null;
   } catch (e) { return null; }
 }
@@ -96,6 +99,7 @@ export async function getApiKey() {
 // ── Guardar Gemini API key ────────────────────────────────
 export async function saveApiKey() {
   const raw = document.getElementById('config-api-key')?.value || '';
+  if (esMascara(raw)) { alert('La clave ya está guardada. Para cambiarla, borrá el campo y pegá la nueva.'); return; }
   const key = raw.replace(/[^ -~]/g, '').trim();
   if (!key) { alert('Ingresá una API key válida'); return; }
   if (!key.startsWith('AIza') && !key.startsWith('AQ.')) { alert('La API key de Gemini debe comenzar con AIza o AQ.'); return; }
@@ -103,7 +107,8 @@ export async function saveApiKey() {
     const uid = window._fbUser.uid;
     await setDoc(doc(db, `lexia/${uid}/config/settings`), { geminiKey: key }, { merge: true });
     alert('✅ API key de Gemini guardada. El Asistente IA ya está activo.');
-    document.getElementById('config-api-key').value = 'AIza••••••••••••••••';
+    const el = document.getElementById('config-api-key');
+    if (el) { el.value = ''; el.placeholder = 'AIza•••••••••••••• (guardada)'; }
   } catch (e) { alert('Error al guardar: ' + e.message); }
 }
 
@@ -112,19 +117,20 @@ export async function testApiKey() {
   const status = document.getElementById('api-key-status');
   status.innerHTML = '<span style="color:var(--muted)">⏳ Probando conexión con Gemini...</span>';
   const rawK = document.getElementById('config-api-key')?.value || '';
-  let key    = rawK.replace(/[^ -~]/g, '').trim();
+  let key    = esMascara(rawK) ? '' : rawK.replace(/[^ -~]/g, '').trim();
   if (!key) key = await getApiKey();
   if (!key) { status.innerHTML = '<span style="color:#c0392b">⚠️ Ingresá o guardá una API key primero.</span>'; return; }
   try {
-    const url  = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${key}`;
+    const modelo = (await window.getGeminiModel?.()) || GEMINI_MODEL_DEFAULT;
+    const url  = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
     const resp = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'OK' }] }], generationConfig: { maxOutputTokens: 5 } })
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'OK' }] }], generationConfig: { maxOutputTokens: 64 } })
     });
     const data = await resp.json();
     status.innerHTML = data.candidates
-      ? '<span style="color:#2d6a4f">✅ Conexión exitosa con Gemini. El Asistente IA está activo.</span>'
+      ? `<span style="color:#2d6a4f">✅ Conexión exitosa con Gemini (modelo ${escapeHtml(modelo)}). El Asistente IA está activo.</span>`
       : `<span style="color:#c0392b">❌ Error: ${escapeHtml(data.error?.message || 'Respuesta inesperada')}</span>`;
   } catch (e) {
     status.innerHTML = `<span style="color:#c0392b">❌ Error de red: ${escapeHtml(e.message)}</span>`;
@@ -146,14 +152,17 @@ export async function getLyzrApiKey() {
 // ── Guardar Lyzr API key ──────────────────────────────────
 export async function saveLyzrKey() {
   const status = document.getElementById('lyzr-key-status');
-  const key    = (document.getElementById('config-lyzr-key')?.value || '').replace(/[^ -~]/g, '').trim();
+  const rawL   = document.getElementById('config-lyzr-key')?.value || '';
+  if (esMascara(rawL)) { if (status) status.textContent = 'La key ya está guardada. Para cambiarla, borrá el campo y pegá la nueva.'; return; }
+  const key    = rawL.replace(/[^ -~]/g, '').trim();
   if (!key) { if (status) status.textContent = '⚠️ Ingresá una API key válida'; return; }
   if (!key.startsWith('sk-')) { if (status) status.textContent = '⚠️ La key de Lyzr debe comenzar con sk-'; return; }
   try {
     const uid = window._fbUser.uid;
     await setDoc(doc(db, `lexia/${uid}/config/settings`), { lyzrKey: key }, { merge: true });
     if (status) status.textContent = '✅ API key de Lyzr guardada correctamente.';
-    document.getElementById('config-lyzr-key').value = 'sk-••••••••••••••••';
+    const el = document.getElementById('config-lyzr-key');
+    if (el) { el.value = ''; el.placeholder = 'sk-•••••••••••••••• (guardada)'; }
   } catch (e) {
     if (status) status.textContent = 'Error al guardar: ' + escapeHtml(e.message);
   }

@@ -1,0 +1,37 @@
+rules_version = '2';
+
+// ════════════════════════════════════════════════════════
+//  EANDRES SIL — Reglas de Firestore (proyecto lexia-estudio)
+//
+//  Cada usuario solo lee y escribe dentro de lexia/{su uid}.
+//  ANTES DE PUBLICARLAS: compararlas con las reglas actuales en
+//  Firebase Console → Firestore → Reglas, y probarlas en el simulador.
+//
+//  Para limitar el acceso a cuentas puntuales, completar
+//  CORREOS_PERMITIDOS y cambiar `true` por `correoPermitido()` abajo.
+// ════════════════════════════════════════════════════════
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function correoPermitido() {
+      // Ejemplo: return request.auth.token.email in ['cuenta@gmail.com'];
+      return true;
+    }
+
+    function esDueno(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && correoPermitido();
+    }
+
+    match /lexia/{uid}/{documento=**} {
+      allow read, write: if esDueno(uid);
+    }
+
+    // Todo lo demás, cerrado
+    match /{ruta=**} {
+      allow read, write: if false;
+    }
+  }
+}

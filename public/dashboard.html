@@ -401,7 +401,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { getFirestore, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, collection, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDnQc6ITAc9XxhbrsLqsTwJuQ9ZM_8J8lY",
@@ -568,12 +568,15 @@ document.getElementById('btnDiagnostico').addEventListener('click', async () => 
     }).length;
 
     // ── Obtener API key desde Firestore (Configuración)
-    let apiKey = '';
+    // (antes buscaba una clave de Anthropic en una colección que no existe:
+    //  el resumen nunca se generaba). Ahora usa la clave de Gemini de Configuración.
+    let apiKey = '', modelo = 'gemini-3-flash-preview';
     try {
-      const cfgSnap = await getDocs(collection(db, `lexia/${uid}/configuracion`));
-      cfgSnap.forEach(d => {
-        if (d.data().anthropic_key) apiKey = d.data().anthropic_key;
-      });
+      const cfg = await getDoc(doc(db, `lexia/${uid}/config/settings`));
+      if (cfg.exists()) {
+        apiKey = (cfg.data().geminiKey || '').trim();
+        modelo = (cfg.data().geminiModel || modelo).trim();
+      }
     } catch(e) {}
 
     // ── Prompt para Claude
@@ -599,29 +602,22 @@ document.getElementById('btnDiagnostico').addEventListener('click', async () => 
       out.innerHTML = html;
 
       try {
-        const resp = await fetch('https://api.anthropic.com/v1/messages', {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': apiKey,
-            'anthropic-version': '2023-06-01'
-          },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
-            model: 'claude-sonnet-4-20250514',
-            max_tokens: 400,
-            system: `Sos el asistente legal de EANDRES SIL (Dr. Eduardo N. Andrés), estudio jurídico especializado en defensa patronal laboral, compliance ambiental, habilitaciones y causas comerciales. Generás resúmenes ejecutivos del portfolio en tono directo, profesional y conciso. Sin saludos, sin preambulosistemas. Solo el análisis.`,
-            messages: [{
-              role: 'user',
-              content: `Analizá este portfolio y generá un resumen ejecutivo en exactamente 3 párrafos cortos (sin títulos, sin bullets). Datos: ${JSON.stringify(promptData, null, 2)}`
-            }]
+            system_instruction: { parts: [{ text: `Sos el asistente legal de EANDRES SIL (Dr. Eduardo N. Andrés), estudio jurídico especializado en defensa patronal laboral, compliance ambiental, habilitaciones y causas comerciales. Generás resúmenes ejecutivos del portfolio en tono directo, profesional y conciso. Sin saludos ni preámbulos. Usá solo los datos provistos.` }] },
+            contents: [{ role: 'user', parts: [{ text: `Analizá este portfolio y generá un resumen ejecutivo en exactamente 3 párrafos cortos (sin títulos, sin bullets). Datos: ${JSON.stringify(promptData, null, 2)}` }] }],
+            generationConfig: { maxOutputTokens: 4096 }
           })
         });
 
         const data = await resp.json();
-        const resumen = data.content?.[0]?.text || '';
+        const resumen = (data.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
+        const esc = t => t.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 
         document.getElementById('claudeLoader').outerHTML = resumen
-          ? `<div class="resumen-box"><h4>▸ Resumen ejecutivo — IA</h4>${resumen.split('\n\n').map(p => `<p>${p}</p>`).join('')}</div>`
+          ? `<div class="resumen-box"><h4>▸ Resumen ejecutivo — IA</h4>${resumen.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>`
           : '';
       } catch(e) {
         document.getElementById('claudeLoader').outerHTML = '';

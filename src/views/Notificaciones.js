@@ -2,7 +2,7 @@
 //  EANDRES SIL — Vista: Notificaciones y alertas
 // ════════════════════════════════════════════════════════
 
-import { escapeHtml } from '../utils/helpers.js';
+import { escapeHtml, fechaLocal } from '../utils/helpers.js';
 
 // ── Verificar y disparar alertas de vencimiento ──────────
 export function checkAlertasVencimiento() {
@@ -13,18 +13,18 @@ export function checkAlertasVencimiento() {
     .filter(e => {
       const fv = e.proxVencimiento || e.fechaVencimiento || '';
       if (!fv) return false;
-      const venc = new Date(fv);
+      const venc = fechaLocal(fv);
       if (isNaN(venc)) return false;
          const diff = Math.round((venc - hoy) / 86400000);
       return diff >= 0 && diff <= 7;
     })
     .sort((a, b) =>
-      new Date(a.proxVencimiento || a.fechaVencimiento) -
-      new Date(b.proxVencimiento || b.fechaVencimiento)
+      fechaLocal(a.proxVencimiento || a.fechaVencimiento) -
+      fechaLocal(b.proxVencimiento || b.fechaVencimiento)
     );
 
   const urgentes = proximos.filter(e =>
-    Math.round((new Date(e.proxVencimiento || e.fechaVencimiento) - hoy) / 86400000) <= 2
+    Math.round((fechaLocal(e.proxVencimiento || e.fechaVencimiento) - hoy) / 86400000) <= 2
   );
 
   // Badge campana
@@ -38,7 +38,7 @@ export function checkAlertasVencimiento() {
     solicitarPermisosNotif().then(ok => {
       if (ok) {
         urgentes.forEach(e => {
-          const diff  = Math.round((new Date(e.proxVencimiento || e.fechaVencimiento) - hoy) / 86400000);
+          const diff  = Math.round((fechaLocal(e.proxVencimiento || e.fechaVencimiento) - hoy) / 86400000);
           const cuando = diff === 0 ? 'HOY' : diff === 1 ? 'mañana' : 'en ' + diff + ' días';
           new Notification('⚠️ Vencimiento EANDRES', {
             body: e.caratula + '\nVence ' + cuando,
@@ -78,7 +78,7 @@ export function mostrarToastAlerta(urgentes) {
   toast.innerHTML =
     `<div style="font-weight:700;margin-bottom:8px">⚠️ ${urgentes.length} vencimiento${s} urgente${s} próximo${s}</div>` +
     urgentes.map(e => {
-      const diff   = Math.round((new Date(e.proxVencimiento || e.fechaVencimiento) - hoy) / 86400000);
+      const diff   = Math.round((fechaLocal(e.proxVencimiento || e.fechaVencimiento) - hoy) / 86400000);
       const cuando = diff === 0 ? 'HOY' : diff === 1 ? 'mañana' : 'en ' + diff + ' días';
       return `<div style="font-size:12px;opacity:.9;margin-top:4px">• ${escapeHtml(e.caratula.substring(0, 50))}... — <strong>${cuando}</strong></div>`;
     }).join('') +
@@ -104,7 +104,7 @@ export function renderPanelNotificaciones(proximos) {
   }
 
   panel.innerHTML = proximos.map(e => {
-    const diff   = Math.round((new Date(e.proxVencimiento || e.fechaVencimiento) - hoy) / 86400000);
+    const diff   = Math.round((fechaLocal(e.proxVencimiento || e.fechaVencimiento) - hoy) / 86400000);
     const cuando = diff === 0
       ? '<span style="color:var(--burgundy);font-weight:700">HOY</span>'
       : diff === 1
