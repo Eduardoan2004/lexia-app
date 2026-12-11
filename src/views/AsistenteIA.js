@@ -133,7 +133,7 @@ Expedientes activos del estudio: ${(window._allExpedientes || []).length}.`;
   callGemini(sysPrompt, msgs.filter(m => m.content?.trim()), 2000)
     .then(reply => {
       if (!reply) { loadDiv.querySelector('.ai-typing').innerHTML = '<span style="color:#c0392b">⚠️ Configurá tu API key de Gemini en Configuración → Asistente IA.</span>'; return; }
-      loadDiv.querySelector('.ai-typing').innerHTML = escapeHtml(reply).replace(/\n/g, '<br>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+      loadDiv.querySelector('.ai-typing').innerHTML = mdBasico(reply);
       loadDiv.dataset.role = 'assistant'; loadDiv.dataset.content = reply;
       history.scrollTop = history.scrollHeight;
     })
@@ -168,7 +168,7 @@ export async function sendAIConRespDiv(msg, respDiv) {
   try {
     const txt = await callGemini(sys, [{ role: 'user', content: msg }], 1000);
     if (!txt) { respDiv.innerHTML += '<br><span style="color:#c0392b">⚠️ Configurá tu API key de Gemini en Configuración → Asistente IA.</span>'; return; }
-    respDiv.innerHTML = `<strong style="font-size:11px;color:var(--muted)">✦ IA</strong><br>${escapeHtml(txt).replace(/\n/g, '<br>')}`;
+    respDiv.innerHTML = `<strong style="font-size:11px;color:var(--muted)">✦ IA</strong><br>${mdBasico(txt)}`;
     respDiv.parentElement.scrollTop = respDiv.parentElement.scrollHeight;
   } catch (err) {
     respDiv.innerHTML += `<br><span style="color:#c0392b">Error: ${escapeHtml(err.message)}</span>`;
@@ -309,11 +309,12 @@ export async function guardarActosDeIA() {
 // ────────────────────────────────────────────────────────
 // ROL IA
 // ────────────────────────────────────────────────────────
-let _rolIA = null; // se toma del expediente (partes que represento); por defecto, demandada
+let _rolIA = null;      // rol elegido a mano para el expediente _rolIAExp
+let _rolIAExp = null;   // el rol manual no se arrastra a otro expediente
 
 // Rol de mi parte: lo elegido a mano, o lo que surge de las partes del expediente.
 export function rolDelExpediente() {
-  if (_rolIA) return _rolIA;
+  if (_rolIA && _rolIAExp === window._currentExpData?.id) return _rolIA;
   const partes = window._currentExpData?.partes || [];
   const mia = partes.find(p => p.rolPropio && p.rolPropio !== 'contraparte');
   if (mia) {
@@ -329,8 +330,16 @@ function rolTexto() {
 }
 export function setRolIA(rol, btn) {
   _rolIA = rol;
-  document.querySelectorAll('[onclick^="setRolIA"]').forEach(b => b.style.fontWeight = 'normal');
-  btn.style.fontWeight = '700';
+  _rolIAExp = window._currentExpData?.id;
+  marcarRolIA(rol, btn);
+}
+
+// Resalta el botón del rol que efectivamente usa la IA (manual o tomado de las partes)
+export function marcarRolIA(rol = rolDelExpediente(), btn = null) {
+  const botones = document.querySelectorAll('[onclick^="setRolIA"]');
+  botones.forEach(b => { b.style.fontWeight = 'normal'; b.style.outline = 'none'; });
+  btn = btn || [...botones].find(b => b.getAttribute('onclick').includes(`'${rol}'`));
+  if (btn) { btn.style.fontWeight = '700'; btn.style.outline = '2px solid currentColor'; }
   const labels = { actora: 'Parte Actora', demandada: 'Parte Demandada', tercero: 'Tercero' };
   const lbl = document.getElementById('rol-ia-label');
   const txt = document.getElementById('rol-ia-txt');
@@ -382,13 +391,25 @@ ${documentos.map(d=>`- [${d.fecha||'sin fecha'}] ${d.categoria||''}: ${d.nombre|
 }
 
 // ── Helpers de render IA ──────────────────────────────────
+// Markdown básico → HTML (antes los títulos ### y las viñetas * se veían crudos:
+// el salto de línea se reemplazaba antes de detectar los títulos).
+export function mdBasico(txt) {
+  const inline = t => t
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*(?!\s)([^*]+?)\*(?!\*)/g, '$1<em>$2</em>');
+  return escapeHtml(txt || '').split('\n').map(l => {
+    let m;
+    if ((m = l.match(/^#{1,2}\s+(.+)/)))  return `<h4 style="margin:14px 0 6px;color:var(--ink);font-size:14px">${inline(m[1])}</h4>`;
+    if ((m = l.match(/^#{3,6}\s+(.+)/)))  return `<h5 style="margin:10px 0 4px;color:var(--slate);font-size:13px">${inline(m[1])}</h5>`;
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) return '<hr style="border:none;border-top:1px solid var(--border);margin:10px 0">';
+    if ((m = l.match(/^(\s*)[*\-•]\s+(.+)/))) return `<div style="padding-left:${10 + m[1].length * 8}px">• ${inline(m[2])}</div>`;
+    if (!l.trim()) return '<div style="height:8px"></div>';
+    return `<div>${inline(l)}</div>`;
+  }).join('');
+}
+
 function _renderIA(resultado, txt) {
-  resultado.innerHTML = escapeHtml(txt)
-    .replace(/\n/g, '<br>')
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/^##\s(.+)/gm, '<h4 style="margin:14px 0 6px;color:var(--ink);font-size:14px">$1</h4>')
-    .replace(/^###\s(.+)/gm, '<h5 style="margin:10px 0 4px;color:var(--slate);font-size:13px">$1</h5>')
-    .replace(/^-\s/gm, '• ');
+  resultado.innerHTML = mdBasico(txt);
   window._iaResultadoTexto = txt;
 }
 
@@ -587,6 +608,8 @@ window.analizarDocumentoIA   = analizarDocumentoIA;
 window.copiarResultadoIA     = copiarResultadoIA;
 window.guardarActosDeIA      = guardarActosDeIA;
 window.setRolIA              = setRolIA;
+window.marcarRolIA           = marcarRolIA;
+window.mdBasico              = mdBasico;
 window.iaAnalisis            = iaAnalisis;
 window.obtenerContextoExpediente = obtenerContextoExpediente;
 window.cronologiaCompleta    = cronologiaCompleta;

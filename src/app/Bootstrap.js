@@ -69,6 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => {
         const exp = (window._allExpedientes || []).find(e => e.id === id);
         if (exp) window.cargarModulo?.(window.detectarModulo?.(exp));
+        window.marcarRolIA?.(); // resalta el rol que usará la IA en este expediente
         // Inyectar Lyzr si el tab IA está visible
         if (document.getElementById('tab-ia-analisis')?.style.display !== 'none') {
           inyectarLyzrEnIATab();
