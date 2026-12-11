@@ -7,7 +7,8 @@ import { db, doc, getDoc, setDoc } from '../services/firebase.js';
 import { calcularIniciales } from '../views/Configuracion.js';
 import { getApiKey } from '../views/Configuracion.js';
 
-const GEMINI_MODEL = 'gemini-3-flash-preview';
+import { GEMINI_MODEL_DEFAULT } from '../services/iaConfig.js';
+import { extraerTextoDocumento } from '../services/lectorDocumentos.js';
 
 // ────────────────────────────────────────────────────────
 // CALLBACK PRINCIPAL POST-LOGIN
@@ -110,6 +111,7 @@ setTimeout(() => {
   const origIA = window.iaAnalisis;
   if (!origIA) return;
   window.iaAnalisis = async function(tipo) {
+    window._iaResultadoTexto = null; // evita registrar en cowork un resultado anterior
     await origIA(tipo);
     const txt = window._iaResultadoTexto;
     if (txt && window.currentExpId && txt.length > 50) {
@@ -182,8 +184,22 @@ export async function seleccionarDocGuardado(docId) {
     const status = document.getElementById('ia-file-status');
     if (d.archivoUrl) {
       window._currentDocUrl  = d.archivoUrl;
-      window._docTextoIA     = `[Documento: ${d.nombre||d.archivoNombre} — ${d.categoria} — ${d.fecha}]\nURL: ${d.archivoUrl}`;
-      if (status) { status.textContent = '✅ ' + (d.nombre||d.archivoNombre) + ' seleccionado'; status.style.color = '#0B7A4E'; }
+      const nombre = d.nombre || d.archivoNombre || 'documento';
+      window._docTextoIA     = `[Documento: ${nombre} — ${d.categoria} — ${d.fecha}. No se pudo leer su texto.]`;
+      if (status) { status.textContent = '⏳ Leyendo ' + nombre + '...'; status.style.color = 'var(--muted)'; }
+      // Descargar el archivo y extraer el texto real (antes la IA recibía solo la URL)
+      try {
+        const blob = await (await fetch(d.archivoUrl)).blob();
+        const archivo = new File([blob], d.archivoNombre || nombre, { type: blob.type });
+        const { texto, aviso } = await extraerTextoDocumento(archivo);
+        if (texto) window._docTextoIA = texto;
+        if (status) {
+          status.textContent = texto ? `✅ ${nombre} — ${texto.length.toLocaleString('es-AR')} caracteres leídos` : '⚠️ ' + aviso;
+          status.style.color = texto ? '#0B7A4E' : '#B07A00';
+        }
+      } catch {
+        if (status) { status.textContent = '⚠️ ' + nombre + ' seleccionado, pero no se pudo descargar para leerlo'; status.style.color = '#B07A00'; }
+      }
     } else {
       if (status) { status.textContent = '⚠️ Este documento no tiene archivo subido'; status.style.color = '#B07A00'; }
     }
@@ -203,15 +219,16 @@ export async function extraerPartesDeDemandia(file) {
     const bytes  = new Uint8Array(await file.arrayBuffer());
     let binary   = ''; for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
     const base64 = btoa(binary);
-    const url    = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${key}`;
+    const modelo = (await window.getGeminiModel?.()) || GEMINI_MODEL_DEFAULT;
+    const url    = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
     const prompt = `Analizá esta demanda judicial argentina y extraé las partes del proceso.
 Devolvé ÚNICAMENTE un JSON válido con este formato, sin texto adicional:
 {"partes":[{"rol":"actor|demandado|coactor|codemandado|tercero","nombre":"APELLIDO, NOMBRE o RAZON SOCIAL","cuit":"XX-XXXXXXXX-X o vacio","letrados":[{"nombre":"APELLIDO, NOMBRE","matricula":"CPACF T XX F XXX o equivalente","domicilio":"domicilio constituido completo","email":"","tel":""}]}]}
 Reglas: incluí TODAS las partes y TODOS sus letrados. Si no encontrás un dato dejá el campo vacío. Nombres en MAYUSCULAS.`;
-    const body   = { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'application/pdf', data: base64 } }, { text: prompt }] }], generationConfig: { maxOutputTokens: 3000, temperature: 0.1 } };
-    const resp   = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const body   = { contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'application/pdf', data: base64 } }, { text: prompt }] }], generationConfig: { maxOutputTokens: 8192, temperature: 0.1 } };
+    const resp   = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
     if (!resp.ok) { const e = await resp.json(); throw new Error(e.error?.message || 'Error ' + resp.status); }
-    let texto = (await resp.json()).candidates?.[0]?.content?.parts?.[0]?.text || '';
+    let texto = ((await resp.json()).candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
     texto = texto.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const ji = texto.indexOf('{'), je = texto.lastIndexOf('}');
     if (ji === -1 || je === -1) throw new Error('No se encontró JSON en la respuesta');

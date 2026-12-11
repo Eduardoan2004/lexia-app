@@ -2,7 +2,7 @@
 //  EANDRES SIL — Vista: Expedientes
 // ════════════════════════════════════════════════════════
 
-import { escapeHtml, badgeEstado, calcVencimiento, showToast } from '../utils/helpers.js';
+import { escapeHtml, badgeEstado, calcVencimiento, showToast, hoyISO } from '../utils/helpers.js';
 import {
   db, collection, doc, addDoc, setDoc, getDoc, getDocs,
   deleteDoc, onSnapshot, query, orderBy, where, serverTimestamp
@@ -400,7 +400,7 @@ export async function eliminarActo(id) {
 
 export async function guardarNuevoActo() {
   const parte  = document.getElementById('acto-parte')?.value || 'tribunal';
-  const fecha  = document.getElementById('acto-fecha')?.value || new Date().toISOString().slice(0, 10);
+  const fecha  = document.getElementById('acto-fecha')?.value || hoyISO();
   const titulo = document.getElementById('acto-titulo')?.value?.trim();
   const desc   = document.getElementById('acto-desc')?.value?.trim() || '';
   if (!titulo) { alert('El tipo de acto es obligatorio'); return; }

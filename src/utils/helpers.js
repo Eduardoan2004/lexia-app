@@ -31,11 +31,40 @@ export function badgeEstado(estado) {
   return `<span class="badge badge-${css}">${label}</span>`;
 }
 
+// ── Fecha local ──────────────────────────────────────────
+// new Date('AAAA-MM-DD') interpreta la fecha en UTC: en Argentina (UTC-3)
+// cae a las 21 h del día anterior y todos los vencimientos se corrían un día.
+// fechaLocal la interpreta como fecha calendario local.
+export function fechaLocal(valor) {
+  if (!valor) return new Date(NaN);
+  if (valor instanceof Date) return new Date(valor.getTime());
+  if (typeof valor?.toDate === 'function') return valor.toDate(); // Timestamp de Firestore
+  const s = String(valor).trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+  return new Date(s);
+}
+
+// ── Días hasta una fecha (0 = hoy, negativo = vencido) ───
+export function diasHasta(valor) {
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const d = fechaLocal(valor); d.setHours(0, 0, 0, 0);
+  return Math.round((d - hoy) / 86400000);
+}
+
+// ── Fecha de hoy en formato AAAA-MM-DD (hora local) ──────
+export function hoyISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 // ── Cálculo de vencimiento próximo ───────────────────────
 export function calcVencimiento(fechaStr) {
   if (!fechaStr) return { texto: '', color: 'var(--muted)', icono: '' };
   const hoy  = new Date(); hoy.setHours(0, 0, 0, 0);
-  const venc = new Date(fechaStr); venc.setHours(0, 0, 0, 0);
+  const venc = fechaLocal(fechaStr); venc.setHours(0, 0, 0, 0);
   const diff = Math.round((venc - hoy) / (1000 * 60 * 60 * 24));
   if (diff < 0)   return { texto: `Venció hace ${Math.abs(diff)}d`, color: '#c0392b',      icono: '🔴' };
   if (diff === 0) return { texto: 'Vence HOY',                      color: '#c0392b',      icono: '🚨' };
@@ -78,6 +107,9 @@ export function showToast(msg) {
 window.escapeHtml    = escapeHtml;
 window.badgeEstado   = badgeEstado;
 window.calcVencimiento = calcVencimiento;
+window.fechaLocal    = fechaLocal;
+window.diasHasta     = diasHasta;
+window.hoyISO        = hoyISO;
 window.fmtPeso       = fmtPeso;
 window.fmtDate       = fmtDate;
 window.showToast     = showToast;

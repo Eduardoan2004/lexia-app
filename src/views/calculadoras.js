@@ -1,3 +1,4 @@
+import { fechaLocal, hoyISO } from '../utils/helpers.js';
 // ─── CALCULADORAS JURÍDICAS ───
 
 export function mostrarCalc(id) {
@@ -38,7 +39,7 @@ export function initCalculadoras() {
     }
   }
   // Set today as default end date
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hoyISO();
   const todayDMY = today.split('-').reverse().join('/');
   const ciPago = document.getElementById('ci-fecha-pago');
   if (ciPago && !ciPago.value) ciPago.value = today;
@@ -60,7 +61,7 @@ export function calcularIntereses() {
     return;
   }
 
-  const d1 = new Date(fechaHecho), d2 = new Date(fechaDet), d3 = new Date(fechaPago);
+  const d1 = fechaLocal(fechaHecho), d2 = fechaLocal(fechaDet), d3 = fechaLocal(fechaPago);
   const dias1 = Math.max(0, Math.round((d2 - d1) / (1000 * 60 * 60 * 24)));
   const tasa6pct = monto * 0.06 * dias1 / 365;
   const capitalizado = monto + tasa6pct;
